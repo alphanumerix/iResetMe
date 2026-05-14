@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>iResetMe | iOS DFU Exit Utility</title>
+    <style>
+        :root {
+            --bg-color: #0d1117;
+            --text-color: #c9d1d9;
+            --accent-color: #58a6ff;
+            --log-bg: #010409;
+        }
+        body { 
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif; 
+            text-align: center; 
+            padding: 40px 20px; 
+            background: var(--bg-color); 
+            color: var(--text-color); 
+        }
+        .container { max-width: 600px; margin: 0 auto; }
+        .card { 
+            margin: 20px 0; 
+            padding: 24px; 
+            border-radius: 12px; 
+            background: #161b22; 
+            border: 1px solid #30363d; 
+        }
+        button { 
+            padding: 16px 32px; 
+            font-size: 18px; 
+            cursor: pointer; 
+            background: var(--accent-color); 
+            color: white; 
+            border: none; 
+            border-radius: 8px; 
+            font-weight: 600;
+            transition: opacity 0.2s;
+        }
+        button:hover { opacity: 0.9; }
+        .log-container { 
+            text-align: left; 
+            background: var(--log-bg); 
+            color: #57ab5a; 
+            padding: 20px; 
+            font-family: 'Courier New', Courier, monospace; 
+            height: 300px; 
+            overflow-y: auto; 
+            margin-top: 30px; 
+            border-radius: 8px; 
+            font-size: 14px; 
+            border: 1px solid #30363d;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="container">
+        <h1>iResetMe</h1>
+        <p>Advanced WebUSB utility to force-reboot iOS devices from DFU mode.</p>
+
+        <div class="card">
+            <div id="status">Status: Idle. Click below to begin.</div>
+            <br>
+            <button id="connectBtn">Force Reset Device</button>
+        </div>
+
+        <div class="log-container" id="log">
+            [iResetMe] Initialized. Awaiting hardware connection...<br>
+        </div>
+        
+        <p style="font-size: 12px; color: #8b949e; margin-top: 20px;">
+            Built with WebUSB API. Ensure your browser supports it.
+        </p>
+    </div>
+
+    <script>
+        const connectBtn = document.getElementById('connectBtn');
+        const statusDiv = document.getElementById('status');
+        const logDiv = document.getElementById('log');
+
+        function log(msg, type = 'info') {
+            const time = new Date().toLocaleTimeString([], { hour12: false });
+            logDiv.innerHTML += `[${time}] ${msg}<br>`;
+            logDiv.scrollTop = logDiv.scrollHeight;
+        }
+
+        connectBtn.addEventListener('click', async () => {
+            try {
+                log("Scanning for USB devices...");
+                const device = await navigator.usb.requestDevice({
+                    filters: [{ vendorId: 0x05ac }] // Apple Vendor ID
+                });
+
+                log(`Connected: ${device.productName || 'Apple DFU Device'}`);
+                statusDiv.innerText = "Status: Sending Reset Sequence...";
+                
+                await device.open();
+                if (device.configuration === null) await device.selectConfiguration(1);
+                await device.claimInterface(0);
+
+                // Sending boot commands
+                for(let i = 1; i <= 3; i++) {
+                    log(`Iteration ${i}: Sending DFU_ABORT & RESET...`);
+                    
+                    await device.controlTransferOut({
+                        requestType: 'standard', recipient: 'device',
+                        request: 0x01, value: 0x00, index: 0x00
+                    });
+
+                    await device.controlTransferOut({
+                        requestType: 'class', recipient: 'interface',
+                        request: 0x04, value: 0x00, index: 0x00
+                    });
+
+                    await new Promise(r => setTimeout(r, 500));
+                }
+
+                log("Commands executed. Triggering Bus Reset...");
+                try { await device.reset(); } catch(e) { log("Device disconnected successfully."); }
+
+                statusDiv.innerText = "Status: Operation Complete.";
+                log("Check your device. If it remains black, recovery restore is needed.");
+
+            } catch (err) {
+                log(`<span style="color: #ff7b72;">ERROR: ${err.message}</span>`);
+                statusDiv.innerText = "Status: Error encountered.";
+            }
+        });
+    </script>
+</body>
+</html>
